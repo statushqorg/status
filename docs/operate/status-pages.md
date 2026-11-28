@@ -23,6 +23,30 @@ By default a page is served at `/status/{slug}`. To serve it from your own hostn
 
 TLS for the custom domain is terminated by your reverse proxy or load balancer for the additional hostname. On a request, StatusHQ matches the incoming `host` against each page's custom domain and renders that team's page.
 
+## HQ.support managed hostname
+
+Create a page in the HQ.support team, assign its Website, API, and
+Messenger monitors, and set its custom domain to `status.hq.support`. Use the
+page ID shown in the team dashboard to set `STATUSHQ_HQ_SUPPORT_PAGE_ID` in the
+StatusHQ primary deployment's encrypted production dotenv file. The hostname
+serves that page once it is published with public access.
+
+Run `buddy deploy --prod --dry-run` with the production environment and confirm
+the exact hostname is in the gateway and domain plan. The primary Buddy deploy
+reconciles its DNS and certificate renewal. The scoped host serves the page, its
+incident details, and the compiled public assets. Use `statushq.org` for the
+dashboard, APIs, and page administration.
+
+After deployment, verify the hostname and its certificate with a separate client.
+Check all three monitor states and a disposable incident and recovery. Check
+that sign-in, the dashboard, and unrelated status pages return 404 on
+`status.hq.support`.
+
+To retire the hostname, remove `STATUSHQ_HQ_SUPPORT_PAGE_ID` from the deployment
+environment and preview `buddy deploy --prod --retire-domains status.hq.support --dry-run`.
+Apply that same Buddy deployment with the retired hostname and verify the DNS and
+gateway change.
+
 ## How monitors map to components
 
 A status page is built from **components** - the rows a visitor sees ("API", "Website", "Database"). Each component is backed by one or more monitors:

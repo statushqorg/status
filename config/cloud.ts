@@ -2,6 +2,7 @@ import type { CloudConfig } from '@stacksjs/types'
 import type { CloudConfig as TsCloudConfig } from '@stacksjs/ts-cloud'
 import process from 'node:process'
 import { decryptEnvValue, env } from '@stacksjs/env'
+import { hqSupportStatusHostname, hqSupportStatusPageId } from '../app/Support/hqSupportStatusHost'
 
 /**
  * Deploy role (stacksjs/status#1 Phase 11 — multi-region).
@@ -41,6 +42,7 @@ const DEPLOY_ROLE = process.env.STATUS_DEPLOY_ROLE === 'worker' ? 'worker' : 'pr
  * endpoint).
  */
 const API_PORT = 3008
+const WEB_PORT = 3000
 
 /**
  * Every hostname StatusHQ answers on, declared in one place.
@@ -65,6 +67,8 @@ const CANONICAL_DOMAIN = 'statushq.org'
 const DOMAIN_FAMILIES = [CANONICAL_DOMAIN, 'uptime-status.org']
 const APP_DOMAIN = String(env.APP_DOMAIN || CANONICAL_DOMAIN).trim().toLowerCase()
 const ALIAS_DOMAINS = DOMAIN_FAMILIES.filter(domain => domain !== APP_DOMAIN)
+const hqSupportPageId = APP_DOMAIN === CANONICAL_DOMAIN && DEPLOY_ROLE === 'primary' ? hqSupportStatusPageId() : undefined
+const STATUS_HOSTS = hqSupportPageId === undefined ? [] : [hqSupportStatusHostname]
 
 /**
  * The control panel lives on one host, `dashboard.<APP_DOMAIN>`, which the
@@ -470,7 +474,7 @@ export const tsCloud: TsCloudConfig = {
     ssl: {
       enabled: false,
       provider: 'letsencrypt',
-      domains: env.SSL_DOMAINS?.split(',') || [APP_DOMAIN, ...ALIAS_DOMAINS],
+      domains: [...new Set([...(env.SSL_DOMAINS?.split(',') || [APP_DOMAIN, ...ALIAS_DOMAINS]), ...STATUS_HOSTS])],
       redirectHttp: true,
       letsEncrypt: {
         email: env.LETSENCRYPT_EMAIL || 'admin@statushq.org',
@@ -761,7 +765,7 @@ export const tsCloud: TsCloudConfig = {
           // pantry when pantry/ is absent, which would run on every service
           // start on the box (and against a registry that has been 502ing).
           start: 'bun node_modules/@stacksjs/buddy/dist/cli.js serve',
-          port: 3000,
+          port: WEB_PORT,
           // Zero-downtime cutover (ts-cloud default for ported sites):
           // stx >= 0.2.81 supports reusePort, which buddy serve enables in
           // production, so the next release's instance overlaps on :3000
@@ -771,7 +775,11 @@ export const tsCloud: TsCloudConfig = {
           // PORT_API is what makes the same-origin `/api` proxy work at all in
           // production — see API_PORT above. The `api` site below binds this
           // same constant on loopback.
-          env: { APP_ENV: 'production', PORT_API: String(API_PORT) },
+          env: {
+            APP_ENV: 'production',
+            PORT_API: String(API_PORT),
+            ...(hqSupportPageId === undefined ? {} : { HOST: '127.0.0.1', STATUSHQ_HQ_SUPPORT_PAGE_ID: String(hqSupportPageId) }),
+          },
           // MUST stay false. buddy's deploy (applyScheduledWork) attaches a
           // scheduler to the migration-owning app site automatically when no
           // site declares a `scheduler` PROPERTY and app/Scheduler.ts declares
@@ -869,6 +877,14 @@ export const tsCloud: TsCloudConfig = {
           // this box, and buddy's preflight requires it regardless.
           env: { APP_ENV: 'production', PORT_API: String(API_PORT) },
         },
+
+        ...(hqSupportPageId === undefined ? {} : {
+          hqSupportStatus: {
+            domain: hqSupportStatusHostname,
+            proxyTo: `127.0.0.1:${WEB_PORT}`,
+            deploy: 'server',
+          },
+        }),
 
         // `dashboard.<alias>` -> the one control panel host. Gateway only:
         // nothing is built or shipped for these.

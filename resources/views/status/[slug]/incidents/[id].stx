@@ -2,6 +2,8 @@
 
 <script server>
 import { formatDateTime } from '~/app/lib/display'
+import { statusPageRequestHost } from '~/app/Support/statusPageRequestHost'
+import { permitsHqSupportStatusPage, publicStatusPageSelector } from '~/app/Support/hqSupportStatusHost'
 import { isIpAllowed } from '~/app/Support/statusPageAccess'
 import { decrypt } from '@stacksjs/security'
 import { db } from '@stacksjs/database'
@@ -21,8 +23,13 @@ const formatDate = (iso: string | null | undefined) => formatDateTime(iso, { yea
 const pageSlug = (typeof slug !== 'undefined' && slug) ? String(slug) : ''
 const incidentId = Number((typeof id !== 'undefined' && id) || 0)
 
-const statusPage = pageSlug
-  ? (await db.selectFrom('status_pages').where('slug', '=', pageSlug).where('is_public', '=', true).limit(1).execute())[0] || null
+const requestHost = statusPageRequestHost(typeof host !== 'undefined' ? host : undefined)
+const selector = publicStatusPageSelector(requestHost, pageSlug)
+const publishedPage = selector
+  ? (await db.selectFrom('status_pages').where(selector.column, '=', selector.value).where('is_public', '=', true).limit(1).execute())[0] || null
+  : null
+const statusPage = publishedPage && permitsHqSupportStatusPage(requestHost, publishedPage)
+  ? publishedPage
   : null
 
 // Access control (stacksjs/status#1 Phase 12). Without this the incident

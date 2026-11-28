@@ -4,6 +4,8 @@
 import { formatDateTime } from '~/app/lib/display'
 import { inAnyInterval, maintenanceIntervalsByMonitor } from '~/app/lib/maintenance'
 import { computeUptime, roundMsForInterval } from '~/app/lib/uptime'
+import { statusPageRequestHost } from '~/app/Support/statusPageRequestHost'
+import { permitsHqSupportStatusPage, publicStatusPageSelector } from '~/app/Support/hqSupportStatusHost'
 import { isIpAllowed } from '~/app/Support/statusPageAccess'
 import { decrypt } from '@stacksjs/security'
 import { db } from '@stacksjs/database'
@@ -18,8 +20,13 @@ const formatDate = (iso: string | null | undefined) => formatDateTime(iso, { loc
 
 const pageSlug = (typeof slug !== 'undefined' && slug) ? String(slug) : ''
 
-const statusPage = pageSlug
-  ? (await db.selectFrom('status_pages').where('slug', '=', pageSlug).where('is_public', '=', true).limit(1).execute())[0] || null
+const requestHost = statusPageRequestHost(typeof host !== 'undefined' ? host : undefined)
+const selector = publicStatusPageSelector(requestHost, pageSlug)
+const publishedPage = selector
+  ? (await db.selectFrom('status_pages').where(selector.column, '=', selector.value).where('is_public', '=', true).limit(1).execute())[0] || null
+  : null
+const statusPage = publishedPage && permitsHqSupportStatusPage(requestHost, publishedPage)
+  ? publishedPage
   : null
 
 // A slug with no public status page behind it is genuinely absent, and the
