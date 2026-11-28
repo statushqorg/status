@@ -1,8 +1,9 @@
 import type { ServerConfig } from '@stacksjs/types'
+import process from 'node:process'
 import { hqSupportStatusHostname, hqSupportStatusPageId, hqSupportStatusPath } from '../app/Support/hqSupportStatusHost'
 
 export default {
-  domains: hqSupportStatusPageId() === undefined ? {} : {
+  domains: process.env.APP_ENV !== 'production' || hqSupportStatusPageId() === undefined ? {} : {
     [hqSupportStatusHostname]: {
       to: hqSupportStatusPath,
       only: [

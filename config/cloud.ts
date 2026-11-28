@@ -67,7 +67,9 @@ const CANONICAL_DOMAIN = 'statushq.org'
 const DOMAIN_FAMILIES = [CANONICAL_DOMAIN, 'uptime-status.org']
 const APP_DOMAIN = String(env.APP_DOMAIN || CANONICAL_DOMAIN).trim().toLowerCase()
 const ALIAS_DOMAINS = DOMAIN_FAMILIES.filter(domain => domain !== APP_DOMAIN)
-const hqSupportPageId = APP_DOMAIN === CANONICAL_DOMAIN && DEPLOY_ROLE === 'primary' ? hqSupportStatusPageId() : undefined
+const hqSupportPageId = process.env.APP_ENV === 'production' && APP_DOMAIN === CANONICAL_DOMAIN && DEPLOY_ROLE === 'primary'
+  ? hqSupportStatusPageId()
+  : undefined
 const STATUS_HOSTS = hqSupportPageId === undefined ? [] : [hqSupportStatusHostname]
 
 /**
