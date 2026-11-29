@@ -38,22 +38,37 @@ const ROUTES = [
 const port = Number(process.env.SERVE_VALIDATE_PORT || 0) || 14000 + Math.floor(Math.random() * 900)
 const proc = Bun.spawn(['bun', 'node_modules/@stacksjs/buddy/dist/cli.js', 'serve', '--port', String(port)], {
   cwd: process.cwd(),
-  stdout: 'pipe',
+  stdout: 'ignore',
   stderr: 'pipe',
   env: { ...process.env, APP_ENV: process.env.APP_ENV || 'development' },
 })
+const stderr = new Response(proc.stderr).text()
 
-async function waitForPort(ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms
-  while (Date.now() < deadline) {
+async function readRoute(route: string, timeoutMs = 45_000) {
+  const response = await fetch(`http://127.0.0.1:${port}${route}`, {
+    headers: { accept: 'text/html' },
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+  return { ok: response.ok, status: response.status, html: await response.text() }
+}
+
+// Buddy can bind its socket before it can serve a complete HTTP response.
+async function waitForFirstRoute(route: string) {
+  const deadline = Date.now() + 120_000
+  let connectionError: unknown
+  while (proc.exitCode === null && Date.now() < deadline) {
     try {
-      const socket = await Bun.connect({ hostname: '127.0.0.1', port, socket: { data() {}, open() {}, error() {} } })
-      socket.end()
-      return true
+      return await readRoute(route, Math.max(1, Math.min(45_000, deadline - Date.now())))
     }
-    catch { await Bun.sleep(500) }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ECONNREFUSED' && code !== 'ECONNRESET' && !(error instanceof DOMException && error.name === 'TimeoutError'))
+        throw error
+      connectionError = error
+      await Bun.sleep(Math.max(0, Math.min(500, deadline - Date.now())))
+    }
   }
-  return false
+  throw new Error(`The serve path did not answer ${route} on port ${port}.`, { cause: connectionError })
 }
 
 function unresolvedAttributes(html: string): string[] {
@@ -63,24 +78,33 @@ function unresolvedAttributes(html: string): string[] {
   return [...found]
 }
 
-if (!await waitForPort(120_000)) {
-  proc.kill()
-  const err = (await new Response(proc.stderr).text()).split('\n').slice(-15).join('\n')
-  throw new Error(`The serve path did not start on port ${port}.\n${err}`)
-}
-
 const unresolved: string[] = []
 const unreachable: string[] = []
 let checked = 0
-for (const route of ROUTES) {
-  const res = await fetch(`http://127.0.0.1:${port}${route}`, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(45_000) })
-  const html = await res.text()
-  if (!res.ok) { unreachable.push(`${route} responded ${res.status}`); continue }
-  checked += 1
-  for (const leftover of unresolvedAttributes(html))
-    unresolved.push(`${route}  ${leftover}`)
+let failure: Error | undefined
+let route = ROUTES[0]!
+try {
+  const firstResponse = await waitForFirstRoute(route)
+  for (const [index, path] of ROUTES.entries()) {
+    route = path
+    const { ok, status, html } = index === 0 ? firstResponse : await readRoute(route)
+    if (!ok) { unreachable.push(`${route} responded ${status}`); continue }
+    checked += 1
+    for (const leftover of unresolvedAttributes(html))
+      unresolved.push(`${route}  ${leftover}`)
+  }
 }
-proc.kill()
+catch (cause) {
+  failure = new Error(`Could not read ${route} from Buddy serve on port ${port}.`, { cause })
+}
+finally {
+  if (proc.exitCode === null) proc.kill()
+  await proc.exited
+}
+if (failure) {
+  const recentLogs = (await stderr).trim().split('\n').slice(-15).join('\n')
+  throw new Error(`${failure.message}\n${recentLogs}`, { cause: failure.cause })
+}
 
 // Two different failures, reported as two different things: a 404 is a routing
 // or build problem, not a component rendering its own template, and labelling
