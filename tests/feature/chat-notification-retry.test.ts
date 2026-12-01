@@ -13,6 +13,21 @@ let server: Server
 let status = 204
 const received: any[] = []
 let healthReport: unknown
+
+// Every chat transport refuses a webhook on any host but its provider's before
+// it reaches the network (Discord: https://discord.com/api/webhooks/..., Slack:
+// https://hooks.slack.com, Teams: an https Workflows host), so each fixture is
+// stored with a URL of that shape and the request is carried to the local
+// server here. `chatTarget` is where those URLs go; one test points it at a
+// closed port.
+const WEBHOOK_URLS: Record<string, string> = {
+  discord: 'https://discord.com/api/webhooks/90089/fixture-token',
+  slack: 'https://hooks.slack.com/services/T00000000/B00000000/fixture',
+  teams: 'https://fixture.api.powerplatform.com/hook',
+}
+const realFetch = globalThis.fetch
+let chatTarget = ''
+
 beforeAll(() => {
   server = Bun.serve({ port: 0, async fetch(request) {
     if (new URL(request.url).pathname === '/health')
@@ -20,11 +35,14 @@ beforeAll(() => {
     received.push(await request.json())
     return new Response(status === 204 ? null : 'private provider response', { status })
   } })
+  chatTarget = `http://localhost:${server.port}/hook`
+  globalThis.fetch = ((input: any, init?: any) =>
+    realFetch(Object.values(WEBHOOK_URLS).includes(String(input)) ? chatTarget : input, init)) as typeof fetch
 })
 
 test('every mail indicator produces a failed observation and a Discord incident notice naming it', async () => {
   const channel = await NotificationChannel.create({ teamId: 90089, name: 'Mail indicator Discord fixture',
-    type: 'discord', enabled: true, config: JSON.stringify({ webhookUrl: `http://localhost:${server.port}/hook` }) })
+    type: 'discord', enabled: true, config: JSON.stringify({ webhookUrl: WEBHOOK_URLS.discord }) })
   const monitor = await Monitor.create({ teamId: 90089, name: 'Mail delivery fixture', type: 'health', status: 'up',
     url: `http://localhost:${server.port}/health`, config: JSON.stringify({ healthRequiredChecks: MAIL_REQUIRED_CHECKS }) })
   const attachment = await MonitorNotificationChannel.create({ monitor_id: monitor.id, notification_channel_id: channel.id, firesOn: 'both' })
@@ -49,24 +67,15 @@ test('every mail indicator produces a failed observation and a Discord incident 
     await channel.delete()
   }
 })
-afterAll(() => server.stop(true))
-
-// The Teams transport only posts to an https Workflows (Power Automate) host
-// and refuses anything else before it reaches the network, so its fixture is
-// stored with a URL of that shape and the request is carried to the local
-// server here. Discord and Slack still post to the local server directly.
-const TEAMS_WORKFLOW_URL = 'https://fixture.api.powerplatform.com/hook'
+afterAll(() => {
+  globalThis.fetch = realFetch
+  server.stop(true)
+})
 
 for (const provider of ['discord', 'slack', 'teams']) {
   test(`${provider} rejection reaches queue retries and a later delivery succeeds`, async () => {
-    const localUrl = `http://localhost:${server.port}/hook`
-    const realFetch = globalThis.fetch
-    if (provider === 'teams') {
-      globalThis.fetch = ((input: any, init?: any) =>
-        realFetch(String(input) === TEAMS_WORKFLOW_URL ? localUrl : input, init)) as typeof fetch
-    }
     const channel = await NotificationChannel.create({ teamId: 90089, name: `${provider} retry fixture`,
-      type: provider, enabled: true, config: JSON.stringify({ webhookUrl: provider === 'teams' ? TEAMS_WORKFLOW_URL : localUrl }) })
+      type: provider, enabled: true, config: JSON.stringify({ webhookUrl: WEBHOOK_URLS[provider] }) })
     const payload = { channelId: channel.id, subject: 'Mail check failed', message: 'Storage failures', severity: 'critical' as const }
     try {
       for (const rejected of [429, 500]) {
@@ -79,7 +88,6 @@ for (const provider of ['discord', 'slack', 'teams']) {
       expect(JSON.stringify(body)).toContain('Storage failures')
     }
     finally {
-      globalThis.fetch = realFetch
       await channel.delete()
     }
   })
@@ -87,10 +95,15 @@ for (const provider of ['discord', 'slack', 'teams']) {
 
 test('Discord network failure rejects without exposing the webhook URL', async () => {
   const channel = await NotificationChannel.create({ teamId: 90089, name: 'Discord network retry fixture',
-    type: 'discord', enabled: true, config: JSON.stringify({ webhookUrl: 'http://127.0.0.1:1/private-webhook-token' }) })
+    type: 'discord', enabled: true, config: JSON.stringify({ webhookUrl: WEBHOOK_URLS.discord }) })
+  const localTarget = chatTarget
+  chatTarget = 'http://127.0.0.1:1/private-webhook-token'
   try {
     await expect(SendNotification.handle({ channelId: channel.id, subject: 'Mail check failed', message: 'TLS receive errors',
       severity: 'critical' })).rejects.toThrow('discord notification was not accepted')
   }
-  finally { await channel.delete() }
+  finally {
+    chatTarget = localTarget
+    await channel.delete()
+  }
 })
