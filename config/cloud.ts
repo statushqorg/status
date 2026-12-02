@@ -807,7 +807,14 @@ export const tsCloud: TsCloudConfig = {
           // bunpress documentation to dist/docs/.bunpress, which `buddy serve`
           // then serves in-process under /docs (see serveDocsStatic in
           // @stacksjs/buddy's serve command).
-          preStart: ['bun install', 'bun buddy migrate', 'bun run docs:build'],
+          //
+          // `check-migrations` right after migrate: it fails unless every
+          // migration in this release is applied and in effect. preStart runs
+          // before ts-cloud switches the release live, so a failure keeps the
+          // previous release serving. statushq once shipped six deploys whose
+          // migrate had failed, all green. scripts/check-migrations.ts says
+          // what counts as a failure.
+          preStart: ['bun install', 'bun buddy migrate', 'bun scripts/check-migrations.ts', 'bun run docs:build'],
         },
 
         // API (bun-router) behind `buddy serve`'s same-origin /api proxy.
