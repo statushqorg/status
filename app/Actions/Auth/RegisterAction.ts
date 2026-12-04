@@ -6,6 +6,7 @@ import { response } from '@stacksjs/router'
 import { schema } from '@stacksjs/validation'
 import TeamMember from '../../Models/TeamMember'
 import { buildAuthCookie } from '../../Support/authCookie'
+import { LINK_IN_NAME_MESSAGE, nameContainsLink } from '../../Support/signup-guard'
 import { createPersonalTeam } from '../../lib/teamContext'
 
 /**
@@ -45,6 +46,11 @@ export default new Action({
     const email = request.get('email')
     const password = request.get('password')
     const name = request.get('name')
+
+    // Before anything is written or emailed: a link in the name is how signup
+    // spam turns our welcome email into its delivery channel.
+    if (nameContainsLink(name))
+      return response.json({ message: LINK_IN_NAME_MESSAGE }, { status: 422 })
 
     const result = await register({ email, password, name })
 

@@ -30,6 +30,10 @@ export default {
   'verified': 'EnsureEmailIsVerified',
   'csrf': 'Csrf',
   'compress': 'Compress',
+  // Hidden-field trap and time-on-form checks for public forms
+  // (storage/framework/defaults/app/Middleware/Honeypot.ts). On POST /register
+  // and POST /api/register.
+  'honeypot': 'Honeypot',
   // Add more middleware aliases here
   // Note: Use ! prefix for negation (e.g., '!auth', '!env:development')
 } satisfies Middleware

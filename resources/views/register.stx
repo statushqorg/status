@@ -35,6 +35,7 @@ useHead({
 
 <script client>
 import { connectReturn } from '../data/connect-return'
+import { createHoneypot } from '../data/honeypot'
 
 // Read for `next`, which is honoured only when it is this site's connect
 // approve page; `connectReturn` explains why nothing else is followed.
@@ -62,6 +63,8 @@ const REDIRECT = '/dashboard/onboarding'
 
 const error = state('')
 const loading = state(false)
+// Trap + time-on-form, read by the honeypot middleware on POST /register.
+const honeypot = createHoneypot()
 
 const csrf = useCookie('X-CSRF-Token')
 
@@ -127,6 +130,7 @@ async function handleSubmit(event: SubmitEvent): Promise<void> {
         name: fieldValue(form, 'name').trim(),
         email: fieldValue(form, 'email').trim(),
         password: fieldValue(form, 'password'),
+        ...honeypot.fields(),
       }),
     })
 
@@ -167,6 +171,13 @@ async function handleSubmit(event: SubmitEvent): Promise<void> {
       <form @submit="handleSubmit">
         <h1>Create your account</h1>
         <p class="sub">Start monitoring in under two minutes. No credit card required.</p>
+        <!-- Off-screen trap. People never see or reach it, so anything typed in it
+             came from a bot that fills every input. Not display:none, which many
+             bots skip. -->
+        <div class="absolute overflow-hidden h-px w-px -left-[9999px]" aria-hidden="true">
+          <label for="register-website">Leave this empty</label>
+          <input id="register-website" name="website" type="text" tabindex="-1" autocomplete="off" @input="honeypot.set($event.target.value)">
+        </div>
         <div class="field">
           <label for="name">Name</label>
           <input id="name" name="name" :aria-invalid="error() ? 'true' : 'false'" type="text" autocomplete="name" placeholder="Ada Lovelace" required aria-describedby="error">

@@ -274,7 +274,12 @@ route.post('/billing-forms/webhook', 'Actions/Billing/StripeWebhookAction').name
 // dashboard (resources/views/dashboard/*.stx) can resolve the current
 // user/team during SSR — see Actions/Auth/LoginAction's doc comment.
 route.post('/login', 'Actions/Auth/LoginAction').rateLimit(5, 'minute')
-route.post('/register', 'Actions/Auth/RegisterAction').rateLimit(3, 'minute')
+// This file is mounted at /api, so this is POST /api/register: it sits beside
+// the framework's POST /register (the one register.stx posts to, which also
+// resolves to app/Actions/Auth/RegisterAction) rather than replacing it.
+// Plain `honeypot`, not strict: scripts/e2e-smoke.ts registers here without
+// the trap and timing fields. The action refuses a link in the name either way.
+route.post('/register', 'Actions/Auth/RegisterAction').middleware('honeypot').rateLimit(3, 'minute')
 route.post('/verify-two-factor-login', 'Actions/Auth/VerifyTwoFactorLoginAction').rateLimit(10, 'minute')
 route.post('/logout', 'Actions/Auth/LogoutAction').middleware('auth')
 
